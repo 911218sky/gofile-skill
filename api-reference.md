@@ -54,9 +54,31 @@ Use `data.servers[0].name` → `https://{name}.gofile.io/uploadFile`.
 
 ## Upload
 
-### `POST https://upload.gofile.io/uploadfile`
+### `POST https://{server}.gofile.io/uploadFile`
 
-`multipart/form-data`. Not on `api.gofile.io`.
+`multipart/form-data`. Not on `api.gofile.io`. Get `{server}` from
+`GET /servers` (`data.servers[0].name`). The response `data` includes `md5`
+— always verify it against the local file. (The legacy host
+`upload.gofile.io/uploadfile` exists in older docs; the regional form above
+is the tested one.)
+
+### Download (scripted, verified 2026-12-02)
+
+`GET /contents/{code}` needs a website token (WT):
+
+- WT is produced by `generateWT(token)` in `https://gofile.io/js/wt.obf.js`
+  (obfuscated; salt/formula rotate). Run it in a Node `vm` context with a
+  fixed `navigator` {userAgent, language} — see `scripts/download.py`.
+  A pure-Python equivalent existed (`sha256(UA::lang::token::floor(now/14400)::salt)`)
+  but the salt rotates, so prefer executing the JS.
+- Headers: `Authorization: Bearer <guestToken>`, `X-Website-Token: <wt>`,
+  `X-BL: <language>`, and the **same** `User-Agent` used in the WT.
+- Each child file carries `link`
+  (`https://{server}.gofile.io/download/web/{fileId}/{url-encoded name}`)
+  and `md5`.
+- Fetch `link` with `Cookie: accountToken=<guestToken>` to get the raw
+  bytes; without the cookie it redirects to the HTML download page.
+- Working implementation: `scripts/download.py`.
 
 | Param | Type | Required | Notes |
 |-------|------|----------|-------|

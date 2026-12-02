@@ -14,8 +14,9 @@ Ship files with GoFile only. Do not use Litterbox, catbox, 0x0, Pixeldrain, file
 |------|------|
 | [api-reference.md](./api-reference.md) | Endpoints, params, response shapes |
 | [scripts/create_guest_token.sh](./scripts/create_guest_token.sh) | Create guest → `token` |
-| [scripts/upload.py](./scripts/upload.py) | Upload (UTF-8 / CJK names) |
-| [scripts/upload.sh](./scripts/upload.sh) | Upload via curl |
+| [scripts/upload.py](./scripts/upload.py) | Upload (streaming, UTF-8 / CJK names, MD5-verified) |
+| [scripts/upload.sh](./scripts/upload.sh) | Upload via curl (MD5-verified) |
+| [scripts/download.py](./scripts/download.py) | Download a folder's files (WT + contents API, MD5-verified) |
 | [scripts/quota.sh](./scripts/quota.sh) | Storage + 30-day `ipTraffic` |
 
 Docs: https://gofile.io/api (beta).
@@ -46,20 +47,25 @@ Save `data.token`. Reuse it. Never `resettoken` a guest (new token is emailed no
 ## Upload
 
 ```http
-POST https://upload.gofile.io/uploadfile
+GET https://api.gofile.io/servers          → data.servers[0].name
+POST https://{name}.gofile.io/uploadFile
 Authorization: Bearer <token>
 Content-Type: multipart/form-data
 ```
 
 Fields: `file` (required), `folderId` (optional).
 
-Or: `GET https://api.gofile.io/servers` → `POST https://{name}.gofile.io/uploadFile`.
+No token → guest is auto-created; response may include `guestToken` and
+`parentFolder` — **keep both**: to put several files under ONE download
+link, upload the first file, then pass its `parentFolder` as `folderId`
+(and the `guestToken` as token) for the rest.
 
-No token → guest is auto-created; response may include `guestToken` — keep it.
+The response includes `md5` — always verify it against the local file
+(both scripts do). Measured speed with curl: 11–15 MB/s single stream.
 
 ### Filenames
 
-UTF-8 multipart works. Windows curl often corrupts CJK names → use `upload.py` (`filename` + `filename*=UTF-8''…`).
+UTF-8 multipart works. Windows curl often corrupts CJK names → use `upload.py` (`filename` + `filename*=UTF-8''…`). `upload.py` streams the file (constant memory), retries, and verifies MD5.
 
 ### Large files
 
@@ -94,7 +100,23 @@ GET /accounts/{id}
 
 ## Download
 
-No free download-body API. Give the user `downloadPage` (`https://gofile.io/d/{code}`), or Premium `directLink` / listing `link` from contents APIs.
+Give the user `downloadPage` (`https://gofile.io/d/{code}`) for manual
+downloads. For scripted downloads (verified 2026-12-02, no browser):
+
+```bash
+python3 scripts/download.py <code> <guestToken> [outdir]
+python3 scripts/download.py --list <code> <guestToken>
+```
+
+How it works: the contents API needs a website token (WT) from the site's
+own `generateWT()` in `https://gofile.io/js/wt.obf.js`. The script fetches
+that JS fresh and runs it in a Node `vm` context (requires `node` on PATH;
+falls back to the last known pure-Python formula). Call
+`GET /contents/{code}` with `Authorization: Bearer`, `X-Website-Token`,
+`X-BL`, and the same User-Agent; each child has a `link` and `md5`. Fetch
+`link` with `Cookie: accountToken=<guestToken>` for the raw bytes.
+Downloads are MD5-verified. Measured: single stream ~15 MB/s, two files
+in parallel ≥27 MB/s aggregate.
 
 ## Auth & errors
 
